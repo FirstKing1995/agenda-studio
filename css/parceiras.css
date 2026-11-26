@@ -1,0 +1,24 @@
+/* Agenda Studio — área de parceiras */
+
+.parc-tela { width: min(100%, 520px); margin: 0 auto; padding: calc(28px + var(--topo-seguro)) 20px 56px; display: grid; gap: 14px; }
+.parc-tela > .sobretitulo, .parc-tela > .titulo-secao, .parc-tela > .lead { text-align: center; }
+.parc-tela > .titulo-secao { margin-top: 0; }
+.parc-tela .lead { color: var(--marfim-2); font-weight: 300; }
+.parc-tela > .btn-texto { justify-self: center; }
+.parc-marca { display: grid; justify-items: center; width: 260px; justify-self: center; margin-bottom: 4px; }
+.parc-marca img { max-width: 200px; max-height: 140px; }
+.parc-abas { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 999px; border: 1px solid var(--borda); background: rgba(var(--realce-rgb), 0.02); margin-top: 6px; }
+.parc-abas button {
+  height: 42px; border-radius: 999px; font-family: var(--f-caps); font-size: 11.5px; font-weight: 600; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--marfim-3); transition: background-color 220ms ease, color 220ms ease;
+}
+.parc-abas button[aria-selected='true'] { background: var(--gradiente-ouro); color: var(--sobre-acento); }
+.parc-cartao { display: grid; gap: 12px; }
+.form-dados { display: grid; gap: 12px; }
+
+.parc-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.parc-marca-mini { max-width: 160px; }
+.parc-marca-mini img { max-height: 56px; }
+.parc-marca-mini .marca-nome { font-size: 22px; }
+.parc-topo-acoes { display: flex; gap: 8px; }
+.parc-painel .titulo-secao, .parc-painel .lead { text-align: left; }
