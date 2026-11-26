@@ -145,7 +145,7 @@
     salvar();
   }
 
-  var pedido = (window.CONEXAO && TIPOS_STUDIO[CONEXAO.tipoDemo]) ? CONEXAO.tipoDemo : '';
+  var pedido = (typeof CONEXAO !== 'undefined' && TIPOS_STUDIO[CONEXAO.tipoDemo]) ? CONEXAO.tipoDemo : '';
   try {
     var salvo = JSON.parse(localStorage.getItem(CHAVE));
     if (salvo && salvo.versao === 1 && (!pedido || salvo.tipo === pedido)) banco = salvo; else semear(pedido);

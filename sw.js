@@ -4,7 +4,7 @@
  * A agenda (Apps Script) nunca é guardada: sempre vem da internet.
  * Ao publicar uma versão nova, aumente o número em VERSAO.
  */
-const VERSAO = 'agenda-studio-v1';
+const VERSAO = 'agenda-studio-v2';
 const ARQUIVOS = [
   './', 'index.html', 'painel.html', 'parceiras.html',
   'css/base.css', 'css/cliente.css', 'css/painel.css', 'css/parceiras.css',
