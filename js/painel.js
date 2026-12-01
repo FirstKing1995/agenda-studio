@@ -278,6 +278,24 @@
     };
     const t = textos[status];
     if (t && !await confirmar({ titulo: t[0], texto: t[1], ok: t[2], perigo: t[3] })) return;
+    // Sem risco de conflito de horário: muda na tela na hora e salva por trás.
+    if (r && !forcar && !(ocupaHorario(status) && !ocupaHorario(r.status))) {
+      const antes = Object.assign({}, r), pendAntes = P.pendentes.slice();
+      substituirLocal({ codigo, status });
+      if (status !== 'aguardando') P.pendentes = P.pendentes.filter((x) => x.codigo !== codigo);
+      atualizarContador();
+      repintarLocal();
+      if (status === 'confirmado') oferecerMensagem(Object.assign({}, r, { status }), 'confirmado', semSinal() ? 'Horário confirmado' : 'Sinal confirmado', 'Quer avisar a cliente pelo WhatsApp que o horário está confirmado?');
+      else toast(`Reserva marcada como ${STATUS[status].rotulo.toLowerCase()}.`, 'ok');
+      api('status', { codigo, status }).then(substituirLocal).catch((e) => {
+        substituirLocal(antes);
+        P.pendentes = pendAntes;
+        atualizarContador();
+        repintarLocal();
+        if (e.codigo !== 'auth') toast(`Não deu para salvar a mudança de ${antes.cliente}: ${e.message}`, 'erro');
+      });
+      return;
+    }
     try {
       const novo = await api('status', { codigo, status, forcar: !!forcar });
       substituirLocal(novo);
@@ -296,6 +314,17 @@
         if (await confirmar({ titulo: 'Horário ocupado', texto: `${e.message} Quer reativar mesmo assim, como encaixe?`, ok: 'Reativar assim mesmo' })) mudarStatus(codigo, status, true);
       } else toast(e.message, 'erro');
     }
+  }
+
+  const ocupaHorario = (s) => s === 'aguardando' || s === 'confirmado' || s === 'concluido';
+
+  // Redesenha a aba aberta com o que já está na memória, sem buscar de novo no servidor.
+  function repintarLocal() {
+    if (P.aba === 'agenda' && $('#lista-dia')) {
+      $('#semana').innerHTML = P.semana.map((d) => htmlDiaSemana(d, P.doSemana)).join('');
+      pintarDia();
+    } else if (P.aba === 'sinais' && $('#lista-sinais')) pintarSinais();
+    else recarregarAba();
   }
 
   function substituirLocal(novo) {
@@ -543,6 +572,14 @@
       P.pendentes = await api('pendentes');
       atualizarContador();
       if (P.aba !== 'sinais') return;
+      pintarSinais();
+    } catch (e) {
+      if (P.aba === 'sinais') $('#lista-sinais').innerHTML = erroBloco(e.message);
+    }
+  }
+
+  function pintarSinais() {
+    {
       const prazo = Number(st().prazoSinalHoras) || 12;
       $('#lista-sinais').innerHTML = P.pendentes.length ? P.pendentes.map((r) => {
         const atrasado = horasDesde(r.criadoEm) > prazo;
@@ -562,8 +599,6 @@
         </article>`;
       }).join('') : `<div class="vazio">${icone('check-circulo')}<h3>Tudo em dia</h3><p>${semSinal() ? 'Nenhuma reserva esperando confirmação.' : 'Nenhum sinal pendente no momento.'}</p></div>`;
       entrarTela($('#lista-sinais'), 0);
-    } catch (e) {
-      if (P.aba === 'sinais') $('#lista-sinais').innerHTML = erroBloco(e.message);
     }
   }
 
@@ -1178,6 +1213,8 @@
     L.passo = passo;
     if (!L.url && CONEXAO.url) L.url = CONEXAO.url;
     const modelo = (window.AGENDA_CONFIG && window.AGENDA_CONFIG.PLANILHA_MODELO) || '';
+    const ajuda = (window.AGENDA_CONFIG && window.AGENDA_CONFIG.AJUDA_INSTALACAO) || '';
+    const btnAjuda = ajuda ? `<a class="btn btn-sutil btn-bloco" href="${esc(ajuda)}" target="_blank" rel="noopener">${icone('usuarios')}Prefere que a gente instale para você?</a>` : '';
     const passos = ['Planilha', 'Endereço', 'Senha', 'Studio', 'Pronto'];
     const topo = `<ol class="ligar-passos">${passos.map((n, i) => `<li class="${i + 1 < passo ? 'feito' : i + 1 === passo ? 'atual' : ''}"><span>${i + 1}</span>${n}</li>`).join('')}</ol>`;
     let corpo = '';
@@ -1192,6 +1229,7 @@
         </ol>
         ${modelo ? `<a class="btn btn-fantasma btn-bloco" href="${esc(modelo)}" target="_blank" rel="noopener">${icone('copiar')}Abrir a planilha modelo</a>` : ''}
         <button class="btn btn-ouro btn-bloco" data-acao="ligar-passo" data-passo="2">Já tenho o endereço${icone('direita')}</button>
+        ${btnAjuda}
         <p class="dica centro">Na hora de autorizar, o Google mostra o aviso "app não verificado", porque o script é seu. Clique em <b>Avançado</b> e depois em <b>Acessar</b>.</p>`;
     } else if (passo === 2) {
       corpo = `
@@ -1201,7 +1239,8 @@
           <label class="campo"><span>Endereço do servidor</span><input class="entrada" name="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(L.url)}"></label>
           <button class="btn btn-ouro btn-bloco" type="submit">${icone('link')}Conferir e ligar</button>
         </form>
-        <button class="btn btn-texto" data-acao="ligar-passo" data-passo="1">Voltar às instruções</button>`;
+        <button class="btn btn-texto" data-acao="ligar-passo" data-passo="1">Voltar às instruções</button>
+        ${btnAjuda}`;
     } else if (passo === 3) {
       const tem = L.estado && L.estado.temSenha;
       corpo = tem ? `

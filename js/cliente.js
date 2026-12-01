@@ -384,7 +384,7 @@
     if (painel) {
       if (!sel) {
         delete S.complementos[id];
-        $('.comp', painel).forEach((b) => { b.classList.remove('sel'); b.setAttribute('aria-pressed', 'false'); });
+        $$('.comp', painel).forEach((b) => { b.classList.remove('sel'); b.setAttribute('aria-pressed', 'false'); });
         const s = servicoPorId(id), conta = $('[data-conta]', painel);
         if (s && conta) conta.textContent = textoContador(s);
       }
@@ -393,6 +393,28 @@
     }
     S.hora = '';
     atualizarBarra(true);
+    preCarregarAgenda();
+  }
+
+  // Busca os horários em segundo plano assim que o serviço é escolhido: quando a cliente
+  // chega ao passo II, a agenda já está pronta (o servidor leva de 1 a 3 segundos).
+  let esperaPre = 0;
+  function preCarregarAgenda() {
+    clearTimeout(esperaPre);
+    if (!S.carrinho.length) return;
+    esperaPre = setTimeout(() => buscarAgenda(chaveAgenda()).catch(() => null), 350);
+  }
+  const chaveAgenda = () => S.carrinho.slice().sort().join(',');
+  const buscasAgenda = {};
+  function buscarAgenda(chave) {
+    if (S.agenda && S.agendaChave === chave && Date.now() - S.agendaEm < 90000) return Promise.resolve(S.agenda);
+    if (!buscasAgenda[chave]) {
+      buscasAgenda[chave] = API.chamar('agenda', { servicoIds: chave.split(',') }).then((a) => {
+        S.agenda = a; S.agendaChave = chave; S.agendaEm = Date.now();
+        return a;
+      }).finally(() => { delete buscasAgenda[chave]; });
+    }
+    return buscasAgenda[chave];
   }
 
   // Passo II
@@ -402,12 +424,13 @@
   }
 
   async function carregarAgenda(forcar) {
-    const chave = S.carrinho.slice().sort().join(',');
-    if (!forcar && S.agenda && S.agendaChave === chave && Date.now() - S.agendaEm < 90000) return pintarAgenda();
-    $('#agenda').innerHTML = esqueletoAgenda();
+    const chave = chaveAgenda();
+    if (forcar) S.agenda = null;
+    const pronta = S.agenda && S.agendaChave === chave && Date.now() - S.agendaEm < 90000;
+    if (!pronta) $('#agenda').innerHTML = esqueletoAgenda();
     try {
-      const a = await API.chamar('agenda', { servicoIds: S.carrinho });
-      S.agenda = a; S.agendaChave = chave; S.agendaEm = Date.now();
+      const a = await buscarAgenda(chave);
+      if (chave !== chaveAgenda()) return; // a cliente mudou os serviços no meio da busca
       const atual = a.dias.find((d) => d.data === S.dia);
       if (!atual || !atual.livres.includes(S.hora)) S.hora = '';
       if (!atual || !atual.livres.length) S.dia = (a.dias.find((d) => d.livres.length) || {}).data || '';
@@ -961,7 +984,7 @@
   const ACOES = {
     ir: (b) => { location.hash = `#/${b.dataset.destino || ''}`; },
     reservar: () => { location.hash = '#/reservar/1'; },
-    escolher: (b) => { if (!S.carrinho.includes(b.dataset.id)) S.carrinho.push(b.dataset.id); S.hora = ''; location.hash = '#/reservar/1'; },
+    escolher: (b) => { if (!S.carrinho.includes(b.dataset.id)) S.carrinho.push(b.dataset.id); S.hora = ''; preCarregarAgenda(); location.hash = '#/reservar/1'; },
     rolar: (b) => { const el = document.getElementById(b.dataset.alvo); if (el) el.scrollIntoView({ behavior: REDUZIR_MOVIMENTO ? 'auto' : 'smooth' }); },
     alternar: alternarServico,
     complemento: escolherComplemento,
