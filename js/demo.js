@@ -51,6 +51,9 @@
     hash: hashDemo,
     hmac: function (s, k) { return hashDemo(k + '|' + s) + hashDemo(s + '|' + k); },
     uuid: uuid,
+    // Na demonstração a foto fica guardada no próprio aparelho.
+    salvarImagem: function (base64, tipo) { return { arquivo: '', url: 'data:' + tipo + ';base64,' + base64 }; },
+    apagarImagem: function () {},
     comTrava: function (fn) { return fn(); },
     // Na demonstração os webhooks não saem do aparelho: ficam registrados como "simulado".
     log: function (e) { console.error(e); }

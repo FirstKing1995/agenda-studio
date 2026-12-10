@@ -217,7 +217,8 @@
 .hs-cab, .hs-linha { display: grid; grid-template-columns: 74px repeat(4, minmax(0, 1fr)); gap: 6px; align-items: center; }
 .hs-cab span { font-family: var(--f-caps); font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--marfim-3); text-align: center; }
 .hs-cab span:first-child { text-align: left; }
-.hs-linha .entrada { height: 44px; padding: 0 2px; font-size: 14px; text-align: center; border-radius: 10px; min-width: 0; }
+/* 16px: abaixo disso o iPhone dá zoom ao tocar no campo */
+.hs-linha .entrada { height: 44px; min-height: 44px; padding: 0 2px; font-size: 16px; text-align: center; border-radius: 10px; min-width: 0; justify-content: center; }
 .hs-linha .entrada::-webkit-calendar-picker-indicator { display: none; }
 .hs-linha .entrada::-webkit-datetime-edit { padding: 0; }
 .painel:not([data-aba='agenda']):not([data-aba='sinais']) .fab { display: none; }
@@ -282,6 +283,25 @@
 .ag-complementos .ic { width: 14px; height: 14px; margin-top: 2px; flex: none; }
 .bloco-complementos { border: 1px dashed var(--borda); border-radius: var(--raio-sm); padding: 14px; margin: 0; min-width: 0; gap: 12px; }
 
+/* ---------- feed de trabalhos ---------- */
+.feed-admin { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.feed-admin-item { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 10px; border: 1px solid var(--borda); background: var(--cartao); }
+.feed-admin-item img { width: 100%; height: 100%; object-fit: cover; }
+.feed-admin-item span { position: absolute; left: 4px; right: 4px; bottom: 4px; padding: 3px 6px; border-radius: 6px; background: rgba(7, 5, 9, 0.75); font-size: 10.5px; color: var(--ouro-claro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feed-admin-item.oculta img { opacity: 0.3; filter: grayscale(1); }
+.feed-admin-item.oculta::after { content: 'Oculta'; position: absolute; top: 6px; left: 6px; padding: 2px 8px; border-radius: 99px; background: rgba(0, 0, 0, 0.7); font-size: 10.5px; color: var(--marfim-2); }
+.foto-previa { width: 100%; max-height: 46dvh; object-fit: contain; border-radius: var(--raio-sm); background: #000; }
+label.btn { cursor: pointer; }
+@media (min-width: 640px) { .feed-admin { grid-template-columns: repeat(5, 1fr); } }
+
+/* ---------- dias das parcerias ---------- */
+.dias-parceria { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-dia { cursor: pointer; }
+.chip-dia input { position: absolute; opacity: 0; pointer-events: none; }
+.chip-dia span { display: grid; place-items: center; min-width: 52px; height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--borda); font-family: var(--f-caps); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--marfim-3); transition: background-color 200ms ease, color 200ms ease; }
+.chip-dia input:checked + span { background: var(--gradiente-ouro); border-color: transparent; color: #1b1108; }
+.chip-dia input:focus-visible + span { outline: 2px solid var(--ouro); outline-offset: 2px; }
+
 /* ---------- marca e cores nos ajustes ---------- */
 .marca-editor { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .marca-previa { display: grid; place-items: center; width: 150px; min-height: 110px; padding: 12px; border-radius: var(--raio-sm); border: 1px dashed var(--borda-forte); background: var(--poco); }
@@ -342,3 +362,8 @@ code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-siz
 .escolha-tipo .paleta:has(input:checked) { border-color: var(--ouro); background: rgba(var(--acento-rgb), 0.1); }
 .escolha-tipo .paleta:has(input:focus-visible) { outline: 2px solid var(--ouro); outline-offset: 2px; }
 .ligar-lista span { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--borda-forte); font-family: var(--f-caps); font-size: 11px; color: var(--ouro); }
+
+/* Endereço da agenda no motor do Brasa */
+.campo-endereco { display: flex; align-items: center; gap: 6px; }
+.campo-endereco small { white-space: nowrap; opacity: .75; }
+.campo-endereco .entrada { flex: 1; min-width: 0; }

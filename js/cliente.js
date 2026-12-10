@@ -28,6 +28,7 @@
     aplicarModo(st);
     Tema.aplicar(st);
     document.title = `${st.nome} | Reserve seu horário`;
+    if (CONEXAO.motor) manifestoDoStudio(st.nome, CONEXAO.link('./'), st.corFundo);
   }
   if (S.vitrine) vestir(studio()); else aplicarModo(studio());
   const servicoPorId = (id) => S.vitrine && S.vitrine.servicos.find((s) => s.id === id);
@@ -135,10 +136,20 @@
         <p class="sobretitulo revelar" data-campo="slogan">${esc(st.slogan)}</p>
         <h1 class="manchete revelar" id="manchete">${mancheteHtml(st.manchete)}</h1>
         <p class="lead revelar" data-campo="boasVindas">${esc(st.boasVindas)}</p>
-        <div class="acoes-hero revelar" id="acoes-hero">
+        ${st.pausado ? `<div class="aviso-pausa revelar">${icone('alerta')}<p>A agenda online está pausada no momento. Para marcar, fale com o studio pelo WhatsApp.</p></div>${st.whatsapp ? `<a class="btn btn-ouro btn-bloco" href="${esc(linkWhats(st.whatsapp, 'Olá! Quero marcar um horário.'))}" target="_blank" rel="noopener">${icone('mensagem')}Falar no WhatsApp</a>` : ''}` : ''}
+        <div class="acoes-hero revelar" id="acoes-hero"${st.pausado ? ' hidden' : ''}>
           <button class="btn btn-ouro btn-bloco" data-acao="reservar">${icone('brilho')}Reservar meu horário</button>
           <button class="btn btn-fantasma btn-bloco" data-acao="rolar" data-alvo="servicos">${o ? 'Ver serviços' : 'Ver serviços e valores'}</button>
         </div>
+      </section>
+
+      <section class="secao" id="trabalhos"${(S.vitrine && S.vitrine.fotos && S.vitrine.fotos.length) ? '' : ' hidden'}>
+        <div class="surgir">
+          <p class="sobretitulo">Feito no studio</p>
+          <h2 class="titulo-secao">Nossos <em>trabalhos</em></h2>
+          <p class="lead">Toque numa foto para ver tudo o que foi feito.</p>
+        </div>
+        <div class="feed" id="feed">${htmlFeed()}</div>
       </section>
 
       <section class="secao" id="como">
@@ -194,6 +205,7 @@
       </section>
 
       <footer class="rodape">
+        ${botaoInstalar(studio().nome || 'Agenda', 'Instalar o app', 'btn btn-sutil')}
         <div class="ornamento">${icone('brilho')}</div>
         <p data-campo="nome">${esc(st.nome)}</p>
         <a href="${esc(CONEXAO.link('parceiras.html'))}">Área de parceiras</a>
@@ -223,6 +235,7 @@
     $('#politica-texto').textContent = st.politica;
     $('#contato-acoes').innerHTML = htmlContato();
     $('#menu').innerHTML = htmlMenu();
+    if ($('#feed')) { $('#feed').innerHTML = htmlFeed(); $('#trabalhos').hidden = !(S.vitrine.fotos && S.vitrine.fotos.length); }
     observarSurgimento();
   }
 
@@ -455,8 +468,8 @@
       let marcador = '';
       if (x.getMonth() !== mesAnterior) { marcador = `<span class="dia-mes" aria-hidden="true">${MESES[x.getMonth()].slice(0, 3)}</span>`; mesAnterior = x.getMonth(); }
       const unica = Number(st.maxPorDia) === 1; // uma vaga por dia: "últimas" seria urgência falsa
-      const estado = n ? (n <= 2 && !unica ? 'últimas' : 'livre') : d.fechado ? 'folga' : 'lotado';
-      return `${marcador}<button class="dia${d.data === S.dia ? ' sel' : ''}${n ? '' : ' indisponivel'}${n && n <= 2 && !unica ? ' poucas' : ''}" data-acao="dia" data-data="${d.data}" ${n ? '' : 'disabled'}
+      const estado = n ? (n <= 2 && !unica ? 'últimas' : 'livre') : d.fechado ? 'folga' : 'sem vaga';
+      return `${marcador}<button class="dia${d.data === S.dia ? ' sel' : ''}${n ? '' : ' indisponivel'}${n && n <= 2 && !unica ? ' poucas' : ''}" data-acao="dia" data-data="${d.data}"
         aria-pressed="${d.data === S.dia}" aria-label="${esc(maiuscula(dataLonga(d.data)))}: ${n ? n + ' horários livres' : estado}">
         <span class="dia-semana">${SEMANA_CURTA[x.getDay()]}</span><span class="dia-numero">${x.getDate()}</span><span class="dia-estado">${estado}</span></button>`;
     }).join('');
@@ -474,6 +487,19 @@
     const d = S.agenda.dias.find((x) => x.data === S.dia);
     const alvo = $('#horarios');
     if (!d || !alvo) return;
+    if (!d.livres.length) {
+      const proximo = S.agenda.dias.find((x) => x.data > d.data && x.livres.length);
+      alvo.innerHTML = `<p class="dia-escolhido">${esc(maiuscula(dataLonga(d.data)))}</p>
+        <div class="sem-horario" role="status">
+          ${icone('lua')}
+          <strong>Sem horários disponíveis</strong>
+          <p>${esc(d.motivo || 'Todos os horários desse dia já foram reservados.')}</p>
+          ${proximo ? `<button class="btn btn-ouro btn-bloco" data-acao="dia-proximo" data-data="${proximo.data}">${icone('calendario')}Ver ${esc(dataLonga(proximo.data))}</button>` : ''}
+          <a class="btn btn-texto" href="${linkWhats(studio().whatsapp, `Olá! Gostaria de um horário em ${dataLonga(d.data)}. Tem algum encaixe?`)}" target="_blank" rel="noopener">Pedir encaixe no WhatsApp</a>
+        </div>`;
+      if (animar) entrarTela(alvo, 0);
+      return;
+    }
     const grupos = { Manhã: [], Tarde: [], Noite: [] };
     d.livres.forEach((h) => { const hh = Number(h.slice(0, 2)); (hh < 12 ? grupos.Manhã : hh < 18 ? grupos.Tarde : grupos.Noite).push(h); });
     alvo.innerHTML = `<p class="dia-escolhido">${esc(maiuscula(dataLonga(d.data)))}</p>` +
@@ -845,6 +871,7 @@
             <button class="btn btn-fantasma btn-bloco" type="submit">${icone('bilhete')}Buscar reserva</button>
           </form>
         </section>
+        ${botaoInstalar(studio().nome || 'Agenda')}
         <button class="btn btn-sutil btn-bloco indique-atalho" data-acao="ir" data-destino="indique">${icone('compartilhar')}Indique e ganhe ${esc(studio().descontoIndicacao || 15)}%</button>
       </div>`;
     entrarTela(app.firstElementChild, dir);
@@ -897,6 +924,38 @@
     }
   }
 
+  // ---------- feed de trabalhos ----------
+  function htmlFeed() {
+    const fotos = (S.vitrine && S.vitrine.fotos) || [];
+    return fotos.map((f) => `
+      <button class="feed-item" data-acao="foto" data-id="${esc(f.id)}" aria-label="${esc(f.procedimento)}">
+        <img src="${esc(f.url)}" alt="" loading="lazy" decoding="async" data-arquivo="${esc(f.arquivo || '')}">
+        <span class="feed-tag">${esc(f.procedimento)}</span>
+      </button>`).join('');
+  }
+
+  function abrirFoto(id) {
+    const f = ((S.vitrine && S.vitrine.fotos) || []).find((x) => x.id === id);
+    if (!f) return;
+    const nome = f.procedimento.toLowerCase();
+    const servico = (S.vitrine.servicos || []).find((s) => nome.includes(s.nome.toLowerCase()) || s.nome.toLowerCase().includes(nome));
+    const folha = abrirFolha({
+      titulo: f.procedimento, subtitulo: 'Feito no studio', classe: 'folha-foto',
+      corpo: `<img class="foto-grande" src="${esc(f.url)}" alt="${esc(f.procedimento)}" data-arquivo="${esc(f.arquivo || '')}">
+        ${f.detalhes.length ? `<div><p class="rotulo">O que foi feito</p><div class="foto-tags">${f.detalhes.map((t) => `<span>${esc(t)}</span>`).join('')}</div></div>` : ''}
+        <div class="folha-acoes">
+          ${servico ? `<button class="btn btn-ouro btn-bloco" data-quero="${esc(servico.id)}">${icone('brilho')}Quero agendar ${esc(servico.nome)}</button>` : `<button class="btn btn-ouro btn-bloco" data-quero="">${icone('brilho')}Reservar meu horário</button>`}
+        </div>`
+    });
+    $('[data-quero]', folha.el).addEventListener('click', (e) => {
+      const sid = e.currentTarget.dataset.quero;
+      if (sid && !S.carrinho.includes(sid)) S.carrinho.push(sid);
+      S.hora = '';
+      folha.fechar();
+      location.hash = '#/reservar/1';
+    });
+  }
+
   // ---------- indique e ganhe ----------
   function htmlSeloIndicacao() {
     const i = indicacaoAtiva();
@@ -917,7 +976,7 @@
     const mostrar = (d) => {
       if (rota().nome !== 'indique') return;
       corpo.innerHTML = Divulgacao.html(d, studio().nome) +
-        '<button class="btn btn-texto" data-acao="sair-indique">Sair do meu link neste aparelho</button>';
+        botaoInstalar(studio().nome || 'Agenda') + '<button class="btn btn-texto" data-acao="sair-indique">Sair do meu link neste aparelho</button>';
       Divulgacao.ligar(corpo, d, studio().nome);
       entrarTela(corpo, 0);
     };
@@ -1008,6 +1067,8 @@
       }
     },
     cancelar: cancelarReserva,
+    'dia-proximo': (b) => { const alvo = $(`.dia[data-data="${b.dataset.data}"]`, app); if (alvo) escolherDia(alvo); },
+    foto: (b) => abrirFoto(b.dataset.id),
     'sair-indique': () => {
       try { localStorage.removeItem(CH.indique); } catch { /* sem armazenamento */ }
       location.hash = '#/';
@@ -1059,7 +1120,5 @@
     if (!S.vitrine && $('#menu')) $('#menu').innerHTML = erroBloco(e.message, 'recarregar');
   });
 
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => null));
-  }
+  registrarServiceWorker();
 })();

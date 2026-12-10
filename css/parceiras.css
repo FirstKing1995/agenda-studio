@@ -22,3 +22,16 @@
 .parc-marca-mini .marca-nome { font-size: 22px; }
 .parc-topo-acoes { display: flex; gap: 8px; }
 .parc-painel .titulo-secao, .parc-painel .lead { text-align: left; }
+
+/* ---------- agenda da parceira ---------- */
+.parc-horarios { display: grid; gap: 10px; }
+.parc-item { margin-bottom: 0; }
+.parc-item .icone-btn { flex: none; }
+#parc-novo { display: grid; gap: 12px; }
+.parc-rotulo { margin: 18px 0 10px; }
+.parc-obs { margin-top: 18px; }
+#parc-horas > .btn { margin-top: 14px; }
+.parc-tela .dias { margin: 0 -20px; }
+/* A fita de dias rola de lado: as colunas da grade não podem crescer até o tamanho dela */
+.parc-tela, .painel-div, #parc-novo, #parc-dias { grid-template-columns: minmax(0, 1fr); }
+.parc-tela > *, .painel-div > *, #parc-novo > * { min-width: 0; }

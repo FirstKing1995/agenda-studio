@@ -1,0 +1,9 @@
+# Página de cada studio do motor do Brasa: studio.obrasa.com.br/a/<endereco>
+/a/sw.js                       /sw.js                       200
+/a/manifest.webmanifest        /manifest.webmanifest        200
+/a/manifest-painel.webmanifest /manifest-painel.webmanifest 200
+/a/painel.html                 /painel.html                 200
+/a/parceiras.html              /parceiras.html              200
+/a/index.html                  /                            200
+/a/:endereco                   /                            200
+/a/*                           /:splat                      200

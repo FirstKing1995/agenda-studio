@@ -98,6 +98,8 @@ const ICONES = {
   sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   bolo: '<path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1M2 21h20M7 8v3M12 8v3M17 8v3M7 4h.01M12 4h.01M17 4h.01"/>',
   cima: '<path d="m18 15-6-6-6 6"/>',
+  baixar: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  imagem: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
   olho: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>'
 };
 function icone(nome, classe = '') {
@@ -384,6 +386,60 @@ function entrarTela(el, direcao = 0) {
   ], { duration: 320, easing: 'cubic-bezier(.23,1,.32,1)' });
 }
 
+// ---------- instalar como app ----------
+// Android/Chrome mostra o pedido de instalação; no iPhone (e dentro do Instagram/WhatsApp) mostramos o passo a passo.
+let pedidoInstalacao = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pedidoInstalacao = e; });
+addEventListener('appinstalled', () => { pedidoInstalacao = null; toast('App instalado. O ícone já está na sua tela inicial.', 'ok'); });
+const appInstalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+function botaoInstalar(nomeApp, rotulo = 'Instalar o app no celular', classe = 'btn btn-sutil btn-bloco') {
+  return appInstalado() ? '' : `<button class="${classe}" type="button" data-instalar="${esc(nomeApp)}">${icone('baixar')}${esc(rotulo)}</button>`;
+}
+
+async function instalarApp(nomeApp) {
+  if (pedidoInstalacao) {
+    const pedido = pedidoInstalacao;
+    pedidoInstalacao = null;
+    pedido.prompt();
+    try { await pedido.userChoice; } catch { /* cancelado */ }
+    return;
+  }
+  const ua = navigator.userAgent;
+  const iphone = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const dentroDeApp = /Instagram|FBAN|FBAV|FB_IAB|WhatsApp|TikTok|Line\//i.test(ua);
+  const passos = dentroDeApp
+    ? ['Toque nos três pontinhos, no canto da tela.', iphone ? 'Escolha "Abrir no Safari" (ou "Abrir no navegador").' : 'Escolha "Abrir no navegador" ou "Abrir no Chrome".', 'Na página que abrir, toque de novo em "Instalar o app".']
+    : iphone
+      ? ['Toque no botão Compartilhar (o quadrado com uma seta para cima), na barra do Safari.', 'Role a lista e toque em "Adicionar à Tela de Início".', 'Toque em "Adicionar". O ícone aparece na sua tela.']
+      : ['Abra o menu do navegador (os três pontinhos, no canto de cima).', 'Toque em "Instalar app" ou "Adicionar à tela inicial".', 'Confirme. O ícone aparece na sua tela.'];
+  abrirFolha({
+    titulo: `Instalar ${nomeApp}`, subtitulo: 'Acesso rápido',
+    corpo: `<ol class="passos-instalar">${passos.map((p, i) => `<li><span>${i + 1}</span>${esc(p)}</li>`).join('')}</ol>
+      <p class="dica">Depois é só abrir pelo ícone, como qualquer app. Ele abre direto nesta área.</p>`
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-instalar]');
+  if (b) { e.preventDefault(); instalarApp(b.dataset.instalar || 'o app'); }
+});
+
+// Fotos do feed ficam no Drive: se o endereço principal falhar, tenta a miniatura do Drive.
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img && img.tagName === 'IMG' && img.dataset.arquivo && !img.dataset.tentou) {
+    img.dataset.tentou = '1';
+    img.src = `https://drive.google.com/thumbnail?id=${encodeURIComponent(img.dataset.arquivo)}&sz=w1200`;
+  }
+}, true);
+
+function registrarServiceWorker() {
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => null));
+  }
+}
+
 function avisoDemo(onde) {
   if (!API.demo) return;
   const el = document.createElement('div');
@@ -423,4 +479,22 @@ function msgSemSinal(r, studio, tipo, link, nome, local) {
     `Olá, ${nome}! Aqui é do ${studio.nome}.`, '', 'Seu horário está reservado:', '', ...linhasReserva(r),
     '', 'Me confirma por aqui se está tudo certo?', ...(link ? ['', `Acompanhe sua reserva: ${link}`] : [])
   ].join('\n');
+}
+
+// Manifesto do app feito na hora: no motor do Brasa cada studio tem o seu endereço,
+// então o ícone instalado precisa abrir a página certa e levar o nome do studio.
+function manifestoDoStudio(nome, inicio, cor) {
+  const el = document.querySelector('link[rel=manifest]');
+  if (!el) return;
+  const abs = (p) => new URL(p, location.href).href;
+  const m = {
+    name: nome, short_name: nome.slice(0, 24), lang: 'pt-BR', start_url: inicio, scope: abs('/'), id: inicio,
+    display: 'standalone', orientation: 'portrait', background_color: cor || '#120b11', theme_color: cor || '#120b11',
+    icons: [
+      { src: abs('/assets/icone-192.png'), sizes: '192x192', type: 'image/png' },
+      { src: abs('/assets/icone-512.png'), sizes: '512x512', type: 'image/png' },
+      { src: abs('/assets/icone-mascara-512.png'), sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+    ]
+  };
+  el.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(m));
 }

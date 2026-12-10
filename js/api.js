@@ -20,32 +20,49 @@ const CONEXAO = (() => {
   const gravar = (v) => { try { if (v) localStorage.setItem(CH, v); else localStorage.removeItem(CH); } catch { /* sem armazenamento */ } };
 
   const params = new URLSearchParams(location.search);
-  const fixo = idDeUrl((window.AGENDA_CONFIG && window.AGENDA_CONFIG.API_URL) || '');
+  const cfg = window.AGENDA_CONFIG || {};
+  const fixo = idDeUrl(cfg.API_URL || '');
   const pedidoDemo = params.has('demo');
+  const motorUrl = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(cfg.MOTOR_URL || '') ? cfg.MOTOR_URL : '';
+  // Studio do motor central: studio.obrasa.com.br/a/<endereco> ou ?e=<endereco>
+  const doCaminho = /\/a\/([a-z0-9-]{3,40})\/?(?:index\.html|painel\.html|parceiras\.html)?$/.exec(location.pathname);
+  const RX_END = /^[a-z0-9-]{3,40}$/;
+  const studio = motorUrl && !pedidoDemo && !fixo ? (RX_END.test(params.get('e') || '') ? params.get('e') : doCaminho ? doCaminho[1] : '') : '';
+  const ehPainel = /painel\.html$/.test(location.pathname);
   let id = '';
+  let motor = false;
   if (fixo) id = fixo;
   else if (!pedidoDemo) {
     const doLink = params.get('s');
-    if (doLink && RX_ID.test(doLink)) { id = doLink; gravar(id); } else if (RX_ID.test(ler())) id = ler();
+    if (doLink && RX_ID.test(doLink)) { id = doLink; gravar(id); }
+    else if (studio || (ehPainel && motorUrl)) motor = true; // assinatura: o motor do Brasa atende
+    else if (RX_ID.test(ler())) id = ler();
   }
 
   // Monta um link para outra página deste sistema, carregando a conexão junto (menos quando ela vem do config.js).
   function link(pagina = './', extras = {}) {
-    const u = new URL(pagina, location.href);
+    const raizSite = doCaminho ? new URL('../../', location.href) : new URL('./', location.href);
+    if (motor && studio && (pagina === './' || pagina === 'index.html')) {
+      const u = /obrasa\.com\.br$/.test(location.hostname) ? new URL(`a/${studio}`, raizSite) : new URL(`./?e=${studio}`, raizSite);
+      Object.entries(extras).forEach(([k, v]) => u.searchParams.set(k, v));
+      return u.href;
+    }
+    const u = new URL(pagina, raizSite);
     u.search = '';
     if (id && !fixo) u.searchParams.set('s', id);
-    if (!id && pedidoDemo) u.searchParams.set('demo', params.get('demo') || '1');
+    if (motor && studio) u.searchParams.set('e', studio);
+    if (!id && !motor && (pedidoDemo || motorUrl)) u.searchParams.set('demo', params.get('demo') || '1'); // sem studio: segue na demonstração
     Object.entries(extras).forEach(([k, v]) => u.searchParams.set(k, v));
     return u.href;
   }
 
   return {
-    id, fixo: !!fixo, demo: !id,
+    id, fixo: !!fixo, demo: !id && !motor, motor, studio, motorUrl,
     tipoDemo: params.get('demo') || '',
-    url: id ? urlDeId(id) : '',
+    url: id ? urlDeId(id) : motor ? motorUrl : '',
     idDeUrl, urlDeId,
     // Chaves do armazenamento separadas por studio (o mesmo navegador pode abrir mais de um).
-    chave: (k) => `ag-${id ? id.slice(-12) : 'demo'}-${k}`,
+    chave: (k) => `ag-${id ? id.slice(-12) : motor ? 'm-' + (studio || 'painel') : 'demo'}-${k}`,
     link,
     salvar: (novo) => gravar(novo),
     esquecer: () => gravar('')
@@ -107,8 +124,17 @@ const API = (() => {
     }
   }
 
+  // No motor: o painel vai com o passe da conta do Brasa; a página das clientes, com o endereço do studio.
+  let passeMotor = () => '';
+  function usarPasse(fn) { passeMotor = fn; }
+
   async function chamar(acao, dados = {}, token = '') {
-    const pacote = { acao, dados, token };
+    const pacote = CONEXAO.motor ? { acao, dados } : { acao, dados, token };
+    if (CONEXAO.motor) {
+      const passe = passeMotor();
+      if (passe) pacote.passe = passe;
+      if (CONEXAO.studio) pacote.studio = CONEXAO.studio;
+    }
     if (demo) {
       const s = await obterDemo();
       await new Promise((r) => setTimeout(r, 200 + Math.random() * 240)); // imita a latência real
@@ -120,5 +146,5 @@ const API = (() => {
   // Usado pela tela "Ligar o sistema": fala com um endereço novo antes de salvá-lo.
   function testar(url, acao = 'estado', dados = {}) { return postar(url, { acao, dados, token: '' }, 40000); }
 
-  return { chamar, testar, demo };
+  return { chamar, testar, demo, usarPasse };
 })();

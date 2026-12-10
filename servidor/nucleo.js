@@ -10,13 +10,13 @@
  * apagarSegredo, relogio, hash, hmac, uuid, comTrava, enviar e log.
  */
 
-var VERSAO_APP = '1.0.0';
+var VERSAO_APP = '1.1.0';
 var STATUS_RESERVA = ['aguardando', 'confirmado', 'concluido', 'cancelado', 'faltou'];
 var STATUS_OCUPAM = ['aguardando', 'confirmado', 'concluido'];
 var CHAVES_CONFIG = ['nome', 'slogan', 'manchete', 'tipo', 'logo', 'corFundo', 'corDestaque', 'corApoio', 'estiloLetra', 'brilhos',
   'whatsapp', 'instagram', 'endereco', 'mapa', 'modoPagamento', 'confirmarAuto', 'pixChave', 'pixTipo', 'pixNome', 'pixCidade',
   'sinalPct', 'intervalo', 'antecedenciaHoras', 'diasAgenda', 'prazoSinalHoras', 'politica', 'boasVindas', 'inicioAtendimento',
-  'maxPorDia', 'descontoIndicacao', 'fuso'];
+  'maxPorDia', 'descontoIndicacao', 'fuso', 'parceriaInicio', 'parceriaFim', 'parceriaDias', 'parceriaAntecedenciaHoras'];
 var MODOS_PAGAMENTO = ['sinal', 'sem', 'orcamento'];
 var FUSOS = ['America/Sao_Paulo', 'America/Fortaleza', 'America/Manaus', 'America/Cuiaba', 'America/Rio_Branco', 'America/Noronha'];
 
@@ -150,6 +150,10 @@ var CONFIG_PADRAO = {
   maxPorDia: 0, // 0 = sem limite de atendimentos por dia
   descontoIndicacao: 15, // % de desconto por amiga nova atendida pelo link de quem indicou
   fuso: 'America/Sao_Paulo',
+  parceriaInicio: '08:00', // agenda das parceiras: horário próprio, sem custo
+  parceriaFim: '20:00',
+  parceriaDias: '1,2,3,4,5,6', // 0 = domingo ... 6 = sábado
+  parceriaAntecedenciaHoras: 12,
   politica: politicaPadrao('sinal', 20),
   boasVindas: TIPOS_STUDIO.unhas.boasVindas
 };
@@ -232,7 +236,10 @@ function criarServidorAgenda(db) {
   function config() {
     var c = db.lerConfig(), r = {};
     CHAVES_CONFIG.forEach(function (k) { r[k] = (c[k] === undefined || c[k] === '') ? CONFIG_PADRAO[k] : c[k]; });
-    ['sinalPct', 'intervalo', 'antecedenciaHoras', 'diasAgenda', 'prazoSinalHoras', 'maxPorDia', 'descontoIndicacao'].forEach(function (k) { r[k] = num(r[k]); });
+    ['sinalPct', 'intervalo', 'antecedenciaHoras', 'diasAgenda', 'prazoSinalHoras', 'maxPorDia', 'descontoIndicacao', 'parceriaAntecedenciaHoras'].forEach(function (k) { r[k] = num(r[k]); });
+    if (!horaValida(r.parceriaInicio)) r.parceriaInicio = CONFIG_PADRAO.parceriaInicio;
+    if (!horaValida(r.parceriaFim)) r.parceriaFim = CONFIG_PADRAO.parceriaFim;
+    r.parceriaDias = String(r.parceriaDias == null ? '' : r.parceriaDias).split(',').filter(function (d) { return d !== ''; }).map(Number).filter(function (d) { return d >= 0 && d <= 6; }).join(',');
     r.inicioAtendimento = dataValida(r.inicioAtendimento) ? String(r.inicioAtendimento) : '';
     // planilhas antigas guardavam "modoOrcamento: sim"
     if (MODOS_PAGAMENTO.indexOf(r.modoPagamento) < 0) r.modoPagamento = 'sinal';
@@ -393,6 +400,8 @@ function criarServidorAgenda(db) {
     return {
       perfil: { nome: d.nome, codigo: d.codigo, tipo: d.tipo, instagram: d.instagram },
       metricas: metricas(d, todas),
+      horarios: d.tipo !== 'influenciadora' ? [] : todas.filter(function (r) { return r.whatsapp === d.whatsapp && r.origem === 'parceria'; })
+        .sort(function (a, b) { return a.data + a.hora < b.data + b.hora ? 1 : -1; }).slice(0, 20).map(publica),
       desconto: config().descontoIndicacao,
       indicadas: todas.filter(function (r) { return r.indicacao === d.codigo; })
         .sort(function (a, b) { return a.criadoEm < b.criadoEm ? 1 : -1; }).slice(0, 60)
@@ -408,6 +417,23 @@ function criarServidorAgenda(db) {
     if (!d || d.whatsapp === whats) return '';
     var jaCliente = todas.some(function (r) { return r.whatsapp === whats && r.status !== 'cancelado'; });
     return jaCliente ? '' : codigo;
+  }
+
+  // ---------- feed de fotos dos trabalhos ----------
+  function fotos() {
+    return db.listar('fotos').map(function (f) {
+      return {
+        id: txt(f.id, 40), arquivo: txt(f.arquivo, 120), url: String(f.url || ''), procedimento: txt(f.procedimento, 80),
+        detalhes: listaComplementos(f.detalhes), ativo: f.ativo === '' || f.ativo === undefined ? true : sim(f.ativo), criadoEm: txt(f.criadoEm, 25)
+      };
+    }).filter(function (f) { return f.id && f.url; })
+      .sort(function (a, b) { return a.criadoEm < b.criadoEm ? 1 : -1; });
+  }
+  function fotoPublica(f) { return { id: f.id, url: f.url, procedimento: f.procedimento, detalhes: f.detalhes }; }
+
+  function exigirParceira(d) {
+    if (d.tipo !== 'influenciadora') throw falha('A agenda de parceria é exclusiva para parceiras.');
+    return d;
   }
 
   function publica(r) {
@@ -472,7 +498,13 @@ function criarServidorAgenda(db) {
   }
 
   // ---------- grade de horários ----------
-  function grade(data, duracao, ignorarCodigo, todas, cfg, hors, bloqs) {
+  function diasEntre(a, b) {
+    var x = a.split('-').map(Number), y = b.split('-').map(Number);
+    return Math.round((Date.UTC(y[0], y[1] - 1, y[2]) - Date.UTC(x[0], x[1] - 1, x[2])) / 864e5);
+  }
+
+  // parceria = agenda das parceiras (influenciadoras): horário próprio, sem limite de atendimentos por dia.
+  function grade(data, duracao, ignorarCodigo, todas, cfg, hors, bloqs, parceria) {
     var c = cfg || config(), rel = db.relogio();
     if (!dataValida(data)) throw falha('Data inválida.');
     if (data < rel.data) return { livres: [], motivo: 'Essa data já passou.' };
@@ -482,15 +514,23 @@ function criarServidorAgenda(db) {
     }
     var bloq = (bloqs || bloqueios()).filter(function (b) { return b.data === data; })[0];
     if (bloq) return { livres: [], motivo: bloq.motivo || 'Fechado nesta data.', fechado: true };
-    var h = (hors || horarios())[diaSemana(data)];
+    var ds = diaSemana(data);
+    var h = parceria
+      ? { dia: ds, aberto: String(c.parceriaDias).split(',').map(Number).indexOf(ds) >= 0, inicio: c.parceriaInicio, fim: c.parceriaFim, pausaInicio: '', pausaFim: '' }
+      : (hors || horarios())[ds];
     if (!h.aberto) return { livres: [], motivo: 'Não atendemos ' + DIAS_PLURAL[h.dia] + '.', fechado: true };
 
     var passo = Math.max(10, c.intervalo || 30);
-    var limite = data === rel.data ? rel.minutos + Math.round((c.antecedenciaHoras || 0) * 60) : -1;
-    var ocupados = (todas || reservas()).filter(function (r) {
+    // A antecedência vale a partir de agora, atravessando os dias (72 h = só a partir de daqui a 3 dias).
+    var antecedencia = parceria ? c.parceriaAntecedenciaHoras : c.antecedenciaHoras;
+    var limite = rel.minutos + Math.round((antecedencia || 0) * 60) - diasEntre(rel.data, data) * 1440;
+    var doDia = (todas || reservas()).filter(function (r) {
       return r.data === data && STATUS_OCUPAM.indexOf(r.status) >= 0 && r.codigo !== ignorarCodigo;
-    }).map(function (r) { var i = minutos(r.hora); return { i: i, f: i + r.duracao }; });
-    if (c.maxPorDia > 0 && ocupados.length >= c.maxPorDia) return { livres: [], motivo: 'A agenda desse dia já está completa.' };
+    });
+    var ocupados = doDia.map(function (r) { var i = minutos(r.hora); return { i: i, f: i + r.duracao }; });
+    // O limite por dia vale só para clientes: horário de parceria não conta.
+    var deClientes = doDia.filter(function (r) { return r.origem !== 'parceria'; }).length;
+    if (!parceria && c.maxPorDia > 0 && deClientes >= c.maxPorDia) return { livres: [], motivo: 'A agenda desse dia já está completa.' };
     var pausa = h.pausaInicio && h.pausaFim ? { i: minutos(h.pausaInicio), f: minutos(h.pausaFim) } : null;
 
     var livres = [];
@@ -500,9 +540,21 @@ function criarServidorAgenda(db) {
       if (pausa && t < pausa.f && fim > pausa.i) continue;
       if (ocupados.some(function (o) { return t < o.f && fim > o.i; })) continue;
       livres.push(hhmm(t));
-      if (c.maxPorDia === 1) break; // um atendimento por dia: só o primeiro horário do expediente
+      if (!parceria && c.maxPorDia === 1) break; // um atendimento por dia: só o primeiro horário do expediente
     }
-    return { livres: livres, motivo: livres.length ? '' : 'Todos os horários desse dia já foram reservados.' };
+    var cedo = !livres.length && limite > minutos(h.inicio);
+    return { livres: livres, motivo: livres.length ? '' : cedo ? 'Reservas para este dia precisam de mais antecedência.' : 'Todos os horários desse dia já foram reservados.' };
+  }
+
+  function diasDisponiveis(duracao, parceria) {
+    var c = config(), hors = horarios(), bloqs = bloqueios(), todas = reservas(), rel = db.relogio(), dias = [];
+    for (var i = 0; i <= (c.diasAgenda || 45); i++) {
+      var d = somarDias(rel.data, i);
+      if (c.inicioAtendimento && d < c.inicioAtendimento) continue; // a fita de dias já começa no primeiro dia de atendimento
+      var g = grade(d, duracao, '', todas, c, hors, bloqs, parceria);
+      dias.push({ data: d, livres: g.livres, motivo: g.motivo, fechado: !!g.fechado });
+    }
+    return dias;
   }
 
   function escolherServicos(ids, incluirInativos) {
@@ -549,8 +601,9 @@ function criarServidorAgenda(db) {
     }
   }
 
-  function criarReserva(p, doStudio) {
+  function criarReserva(p, doStudio, parceira) {
     var c = config();
+    if (parceira) p = Object.assign({}, p, { nome: parceira.nome, whatsapp: parceira.whatsapp, indicacao: '' });
     var nome = txt(p.nome, 60);
     if (nome.length < 2) throw falha('Informe o nome completo.');
     var whats = fone(p.whatsapp);
@@ -564,7 +617,7 @@ function criarServidorAgenda(db) {
 
     var reserva = db.comTrava(function () {
       var todas = reservas(), rel = db.relogio();
-      if (!doStudio) {
+      if (!doStudio && !parceira) {
         var abertas = todas.filter(function (r) { return r.whatsapp === whats && r.status === 'aguardando' && r.data >= rel.data; });
         if (abertas.length >= 2) throw falha('Você já tem reservas aguardando confirmação. Conclua essas primeiro ou fale com o studio.');
         // Freio contra quem tenta lotar a agenda com reservas falsas: no máximo 12 reservas pelo app a cada 10 minutos.
@@ -573,27 +626,27 @@ function criarServidorAgenda(db) {
         if (recentes.length >= 12) throw falha('Muitas reservas ao mesmo tempo agora. Tente de novo em alguns minutos ou chame o studio no WhatsApp.');
       }
       if (!encaixe) {
-        var g = grade(data, escolha.duracao, '', todas, c);
+        var g = grade(data, escolha.duracao, '', todas, c, null, null, !!parceira);
         if (g.livres.indexOf(hora) < 0) throw falha('Esse horário acabou de ser reservado. Escolha outro, por favor.', 'ocupado');
       } else if (data < rel.data) {
         throw falha('Não dá para encaixar numa data que já passou.');
       }
-      var status = doStudio ? (p.status === 'confirmado' ? 'confirmado' : 'aguardando')
+      var status = parceira ? 'confirmado' : doStudio ? (p.status === 'confirmado' ? 'confirmado' : 'aguardando')
         : (c.semSinal && c.confirmarAuto ? 'confirmado' : 'aguardando');
       var r = {
         codigo: novoCodigo(todas), criadoEm: rel.iso, data: data, hora: hora, duracao: escolha.duracao,
         cliente: nome, whatsapp: whats, nascimento: nascimento,
         servicos: escolha.lista.map(function (s) { return s.nome; }).join(' + '),
         servicoIds: escolha.lista.map(function (s) { return s.id; }).join(','),
-        total: c.modoOrcamento ? 0 : escolha.total,
-        sinal: c.semSinal ? 0 : arred(escolha.total * (c.sinalPct || 0) / 100),
-        status: status, origem: doStudio ? 'studio' : 'app', obs: texto(p.obs, 400), atualizadoEm: rel.iso,
-        indicacao: indicacaoValida(p.indicacao, whats, todas),
+        total: c.modoOrcamento || parceira ? 0 : escolha.total,
+        sinal: c.semSinal || parceira ? 0 : arred(escolha.total * (c.sinalPct || 0) / 100),
+        status: status, origem: parceira ? 'parceria' : doStudio ? 'studio' : 'app', obs: texto(p.obs, 400), atualizadoEm: rel.iso,
+        indicacao: parceira ? '' : indicacaoValida(p.indicacao, whats, todas),
         complementos: complementos
       };
       db.inserir('agendamentos', r);
       salvarCliente(whats, nome, nascimento);
-      if (!doStudio) { recentes.push(agoraMs); db.segredo('ritmo', JSON.stringify(recentes)); }
+      if (!doStudio && !parceira) { recentes.push(agoraMs); db.segredo('ritmo', JSON.stringify(recentes)); }
       return r;
     });
     disparar('reserva.criada', reservaExterna(reserva));
@@ -665,21 +718,14 @@ function criarServidorAgenda(db) {
         studio: configPublica(c),
         servicos: servicos().filter(function (s) { return s.ativo; })
           .map(function (s) { return { id: s.id, categoria: s.categoria, nome: s.nome, descricao: s.descricao, preco: c.modoOrcamento ? 0 : s.preco, duracao: s.duracao, complementos: s.complementos, maxComplementos: s.maxComplementos }; }),
+        fotos: fotos().filter(function (f) { return f.ativo; }).slice(0, 60).map(fotoPublica),
         hoje: db.relogio().data
       };
     },
 
     agenda: function (p) {
-      var escolha = escolherServicos(p.servicoIds, false);
-      var c = config(), hors = horarios(), bloqs = bloqueios(), todas = reservas(), rel = db.relogio();
-      var dias = [];
-      for (var i = 0; i <= (c.diasAgenda || 45); i++) {
-        var d = somarDias(rel.data, i);
-        if (c.inicioAtendimento && d < c.inicioAtendimento) continue; // a fita de dias já começa no primeiro dia de atendimento
-        var g = grade(d, escolha.duracao, '', todas, c, hors, bloqs);
-        dias.push({ data: d, livres: g.livres, motivo: g.motivo, fechado: !!g.fechado });
-      }
-      return { duracao: escolha.duracao, total: c.modoOrcamento ? 0 : escolha.total, dias: dias };
+      var escolha = escolherServicos(p.servicoIds, false), c = config();
+      return { duracao: escolha.duracao, total: c.modoOrcamento ? 0 : escolha.total, dias: diasDisponiveis(escolha.duracao, false) };
     },
 
     reservar: function (p) { return criarReserva(p, false); },
@@ -795,7 +841,33 @@ function criarServidorAgenda(db) {
       });
     },
 
-    divPainel: function (p) { return painelDiv(lerTokenDiv(p.token)); }
+    divPainel: function (p) { return painelDiv(lerTokenDiv(p.token)); },
+
+    parceriaAgenda: function (p) {
+      exigirParceira(lerTokenDiv(p.token));
+      var escolha = escolherServicos(p.servicoIds, false);
+      return { duracao: escolha.duracao, dias: diasDisponiveis(escolha.duracao, true) };
+    },
+
+    parceriaReservar: function (p) {
+      var d = exigirParceira(lerTokenDiv(p.token));
+      var r = criarReserva(p, false, d);
+      return r;
+    },
+
+    parceriaCancelar: function (p) {
+      var d = exigirParceira(lerTokenDiv(p.token)), codigo = normalizarCodigo(p.codigo);
+      return db.comTrava(function () {
+        var r = reservas().filter(function (x) { return x.codigo === codigo && x.whatsapp === d.whatsapp && x.origem === 'parceria'; })[0];
+        if (!r) throw falha('Horário não encontrado.');
+        var rel = db.relogio();
+        if (r.status === 'cancelado') throw falha('Esse horário já foi cancelado.');
+        if (r.data < rel.data || (r.data === rel.data && minutos(r.hora) <= rel.minutos)) throw falha('Esse horário já passou.');
+        db.atualizar('agendamentos', 'codigo', codigo, { status: 'cancelado', atualizadoEm: rel.iso });
+        r.status = 'cancelado';
+        return publica(r);
+      });
+    }
   };
 
   // ---------- ações do painel ----------
@@ -826,6 +898,10 @@ function criarServidorAgenda(db) {
     if (novo.sinalPct !== undefined) { novo.sinalPct = num(novo.sinalPct); if (novo.sinalPct < 0 || novo.sinalPct > 100) throw falha('O sinal precisa ficar entre 0% e 100%.'); }
     if (novo.intervalo !== undefined) { novo.intervalo = Math.round(num(novo.intervalo)); if (novo.intervalo < 10 || novo.intervalo > 120) throw falha('O intervalo da agenda precisa ficar entre 10 e 120 minutos.'); }
     if (novo.antecedenciaHoras !== undefined) novo.antecedenciaHoras = Math.min(72, Math.max(0, num(novo.antecedenciaHoras)));
+    ['parceriaInicio', 'parceriaFim'].forEach(function (k) { if (novo[k] !== undefined && !horaValida(novo[k])) throw falha('Confira o horário das parcerias.'); });
+    if (novo.parceriaInicio && novo.parceriaFim && minutos(novo.parceriaFim) <= minutos(novo.parceriaInicio)) throw falha('O fim do horário das parcerias precisa ser depois do início.');
+    if (novo.parceriaDias !== undefined) novo.parceriaDias = String(novo.parceriaDias).split(',').filter(function (d) { return d !== ''; }).map(Number).filter(function (d) { return d >= 0 && d <= 6; }).join(',');
+    if (novo.parceriaAntecedenciaHoras !== undefined) novo.parceriaAntecedenciaHoras = Math.min(168, Math.max(0, num(novo.parceriaAntecedenciaHoras)));
     if (novo.diasAgenda !== undefined) novo.diasAgenda = Math.min(120, Math.max(7, Math.round(num(novo.diasAgenda))));
     if (novo.prazoSinalHoras !== undefined) novo.prazoSinalHoras = Math.min(168, Math.max(1, num(novo.prazoSinalHoras)));
     if (novo.inicioAtendimento !== undefined && !dataValida(novo.inicioAtendimento)) novo.inicioAtendimento = '';
@@ -1100,6 +1176,45 @@ function criarServidorAgenda(db) {
     },
 
     // ---------- integrações ----------
+    fotos: function () { return fotos(); },
+
+    fotoEnviar: function (p) {
+      var m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(p.imagem || ''));
+      if (!m) throw falha('Envie uma foto em JPG, PNG ou WEBP.');
+      if (m[2].length > 6 * 1024 * 1024) throw falha('A foto está grande demais. Tente outra.');
+      var procedimento = txt(p.procedimento, 80);
+      if (!procedimento) throw falha('Informe o procedimento da foto.');
+      if (fotos().length >= 120) throw falha('O feed já tem 120 fotos. Apague algumas antigas antes de enviar mais.');
+      var id = 'f' + db.uuid().replace(/-/g, '').slice(0, 10);
+      var salvo = db.salvarImagem(m[2], m[1], 'foto-' + id + (m[1] === 'image/png' ? '.png' : m[1] === 'image/webp' ? '.webp' : '.jpg'));
+      var foto = {
+        id: id, arquivo: salvo.arquivo, url: salvo.url, procedimento: procedimento,
+        detalhes: listaComplementos(p.detalhes).join('\n'), ativo: 'sim', criadoEm: db.relogio().iso
+      };
+      db.comTrava(function () { db.inserir('fotos', foto); });
+      return fotos().filter(function (f) { return f.id === id; })[0];
+    },
+
+    fotoAtualizar: function (p) {
+      var id = txt(p.id, 40), patch = {};
+      if (p.procedimento !== undefined) { patch.procedimento = txt(p.procedimento, 80); if (!patch.procedimento) throw falha('Informe o procedimento da foto.'); }
+      if (p.detalhes !== undefined) patch.detalhes = listaComplementos(p.detalhes).join('\n');
+      if (p.ativo !== undefined) patch.ativo = sim(p.ativo) ? 'sim' : 'não';
+      if (!db.atualizar('fotos', 'id', id, patch)) throw falha('Foto não encontrada.');
+      return fotos();
+    },
+
+    fotoExcluir: function (p) {
+      var id = txt(p.id, 40);
+      return db.comTrava(function () {
+        var todas = db.listar('fotos'), alvo = todas.filter(function (f) { return f.id === id; })[0];
+        if (!alvo) throw falha('Foto não encontrada.');
+        db.substituirTudo('fotos', todas.filter(function (f) { return f.id !== id; }));
+        db.apagarImagem(txt(alvo.arquivo, 120));
+        return fotos();
+      });
+    },
+
     integracoes: function () {
       return {
         webhooks: webhooks(), eventos: EVENTOS_WEBHOOK, log: lerJSON('webhookLog', []),
@@ -1167,7 +1282,8 @@ function criarServidorAgenda(db) {
     return r;
   }
 
-  function processar(req) {
+  // dona = true quando quem chama já conferiu a dona do studio (o motor central, com o login do Brasa).
+  function processar(req, dona) {
     req = req || {};
     try {
       var acao = String(req.acao || ''), dados = req.dados || {};
@@ -1178,8 +1294,8 @@ function criarServidorAgenda(db) {
           conferirChaveApi(String(req.chaveApi));
           return { ok: true, dados: privadas[acao](dados, '') };
         }
-        autenticar(String(req.token || ''));
-        return { ok: true, dados: privadas[acao](dados, String(req.token)) };
+        if (!dona) autenticar(String(req.token || ''));
+        return { ok: true, dados: privadas[acao](dados, String(req.token || '')) };
       }
       throw falha('Ação desconhecida.');
     } catch (e) {

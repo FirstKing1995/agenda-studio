@@ -15,10 +15,12 @@
     token: lerLocal(CH_TOKEN, ''), base: null, aba: 'agenda', dia: isoLocal(), semana: [], doSemana: [],
     pendentes: [], clientes: null, divulgacao: null, filtroDiv: 'todas', mes: isoLocal().slice(0, 7), filtroClientes: ''
   };
+  // Motor central do Brasa: conta do Brasa no lugar da senha; o studio vem de meuStudio.
+  const M = { conta: null, studio: null };
   const st = () => P.base.studio;
   const orc = () => !!st().modoOrcamento; // modo orçamento: sem preço e sem sinal
   const semSinal = () => st().modoPagamento !== 'sinal'; // sem sinal ou orçamento
-  const valorTexto = (r) => orc() ? (r.total > 0 ? `valor combinado ${moeda(r.total)}` : 'valor a combinar')
+  const valorTexto = (r) => r.origem === 'parceria' ? 'parceria, sem custo' : orc() ? (r.total > 0 ? `valor combinado ${moeda(r.total)}` : 'valor a combinar')
     : r.sinal <= 0 ? `${moeda(r.total)} · pagamento no dia` : `${moeda(r.total)} · sinal ${moeda(r.sinal)}`;
   function aplicarModoPainel() {
     aplicarModo(st());
@@ -28,14 +30,25 @@
     document.title = `${st().nome} | Painel`;
   }
   const hoje = () => isoLocal();
-  const linkApp = (codigo) => CONEXAO.link('./', { c: codigo });
-  const linkAppBase = () => CONEXAO.link('./');
-  const linkParceiras = () => CONEXAO.link('parceiras.html', { criar: '1' });
+  function linkMotor(pagina, extras = {}) {
+    const end = (M.studio && M.studio.endereco) || '';
+    const u = pagina === './' && M.studio ? new URL(M.studio.link) : new URL(pagina, location.href);
+    if (pagina !== './') { u.search = ''; u.searchParams.set('e', end); }
+    Object.entries(extras).forEach(([k, v]) => u.searchParams.set(k, v));
+    return u.href;
+  }
+  const linkApp = (codigo) => CONEXAO.motor ? linkMotor('./', { c: codigo }) : CONEXAO.link('./', { c: codigo });
+  const linkAppBase = () => CONEXAO.motor ? linkMotor('./') : CONEXAO.link('./');
+  const linkParceiras = () => CONEXAO.motor ? linkMotor('parceiras.html', { criar: '1' }) : CONEXAO.link('parceiras.html', { criar: '1' });
   const buscar = (codigo) => P.doSemana.concat(P.pendentes).find((r) => r.codigo === codigo);
 
   async function api(acao, dados) {
     try { return await API.chamar(acao, dados, P.token); } catch (e) {
-      if (e.codigo === 'auth') { encerrarSessao(); toast(e.message, 'erro'); }
+      if (CONEXAO.motor && (e.codigo === 'auth' || e.codigo === 'assinatura')) {
+        if (e.codigo === 'auth') window.BrasaConta && BrasaConta.sair();
+        toast(e.message, 'erro');
+        setTimeout(() => location.reload(), 1800);
+      } else if (e.codigo === 'auth') { encerrarSessao(); toast(e.message, 'erro'); }
       throw e;
     }
   }
@@ -95,6 +108,7 @@
 
   async function sair() {
     if (!await confirmar({ titulo: 'Sair do painel?', ok: 'Sair', cancelar: 'Ficar' })) return;
+    if (CONEXAO.motor) { BrasaConta.sair(); location.replace(location.pathname); return; }
     API.chamar('sair', {}, P.token).catch(() => null);
     encerrarSessao();
   }
@@ -104,6 +118,7 @@
     try {
       const [base, pend] = await Promise.all([api('painel'), api('pendentes')]);
       P.base = base; P.pendentes = pend; P.dia = base.hoje;
+      if (base.endereco) M.studio = Object.assign({}, M.studio, { endereco: base.endereco, link: base.link });
       aplicarModoPainel();
       gravarLocal(CONEXAO.chave('marca'), { nome: st().nome, logo: st().logo });
       if (!API.demo && !st().whatsapp) { telaLigar(4); return; } // ligado, mas o studio ainda não foi configurado
@@ -111,6 +126,70 @@
       irAba(location.hash.replace('#', '') || 'agenda');
     } catch (e) {
       if (e.codigo !== 'auth') raiz.innerHTML = `<div class="carregando-painel"><p>${esc(e.message)}</p><button class="btn btn-fantasma" data-acao="reiniciar">${icone('atualizar')}Tentar de novo</button></div>`;
+    }
+  }
+
+  // ---------- motor central do Brasa ----------
+  function limparEndereco(v) {
+    return String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+  }
+
+  const ROTULO_ASSINATURA = { trial: 'Teste grátis', active: 'Assinatura ativa', past_due: 'Pagamento em atraso', suspended: 'Assinatura pausada', canceled: 'Cancelada, ativa até o fim do período', trial_over: 'Teste encerrado', ended: 'Encerrada' };
+  function textoAssinatura(a) {
+    if (!a) return '';
+    const ate = a.status === 'trial' ? a.trial_ends : a.until || a.period_end;
+    const quando = ate ? ` até ${new Date(ate).toLocaleDateString('pt-BR')}` : '';
+    return `${ROTULO_ASSINATURA[a.status] || a.status}${a.plan_name ? ` · plano ${a.plan_name}` : ''}${quando}.`;
+  }
+
+  function blocoContaMotor() {
+    const c = M.conta || {};
+    return `<section class="painel-bloco">
+        <h2>Conta e assinatura</h2>
+        <p class="dica">Você entra com a conta do Brasa (${esc(c.email || '')}). ${esc(textoAssinatura(M.assinatura))}</p>
+        <div class="grade-2">
+          <a class="btn btn-fantasma" href="https://apps.obrasa.com.br/#/assinatura/agenda-studio" target="_blank" rel="noopener">${icone('ajustes')}Gerenciar assinatura</a>
+          <button class="btn btn-sutil" type="button" data-acao="sair-conta">${icone('sair')}Sair desta conta</button>
+        </div>
+        <p class="dica">Os seus dados ficam numa planilha Google guardada pelo Brasa. Se a assinatura parar, nada é apagado.</p>
+      </section>
+      <section class="painel-bloco">
+        <h2>Endereço da agenda</h2>
+        <form id="form-endereco" class="form-folha" novalidate>
+          <label class="campo"><span>studio.obrasa.com.br/a/</span><input class="entrada" name="endereco" maxlength="40" autocomplete="off" spellcheck="false" value="${esc((M.studio && M.studio.endereco) || '')}"></label>
+          <button class="btn btn-fantasma" type="submit">${icone('link')}Trocar endereço</button>
+        </form>
+        <p class="dica">Quem tiver o link antigo deixa de encontrar a agenda. Troque só se precisar.</p>
+      </section>`;
+  }
+
+  function carregarConta() {
+    if (window.BrasaConta) return Promise.resolve();
+    return new Promise((ok, falhou) => {
+      const s = document.createElement('script');
+      s.src = (window.AGENDA_CONFIG && window.AGENDA_CONFIG.CONTA_JS) || 'https://obrasa.com.br/assets/js/conta.js';
+      s.dataset.produto = 'agenda-studio'; s.dataset.nome = 'Agenda Studio'; s.dataset.area = 'apps';
+      s.onload = ok;
+      s.onerror = () => falhou(new Error('Não foi possível abrir o login do Brasa. Confira a internet e tente de novo.'));
+      document.head.append(s);
+    });
+  }
+
+  async function iniciarMotor() {
+    raiz.innerHTML = `<div class="carregando-painel">${Tema.marca(marcaSalva())}<p class="sobretitulo">Abrindo a agenda</p></div>`;
+    try {
+      await carregarConta();
+      await BrasaConta.exigir();
+      API.usarPasse(() => BrasaConta.passe());
+      const m = await api('meuStudio');
+      M.conta = m.conta; M.assinatura = m.assinatura; M.studio = m.studio || null;
+      if (!m.acesso || !m.studio) { await BrasaConta.conferir(); location.reload(); return; }
+      P.token = 'motor';
+      await iniciar();
+    } catch (e) {
+      if (e.codigo === 'auth' || e.codigo === 'assinatura') return;
+      raiz.innerHTML = `<div class="carregando-painel"><p>${esc(e.message)}</p><button class="btn btn-fantasma" data-acao="reiniciar-motor">${icone('atualizar')}Tentar de novo</button></div>`;
     }
   }
 
@@ -243,7 +322,7 @@
           <div class="ag-linha1"><h3>${esc(r.cliente)}</h3>${chipStatus(r.status)}</div>
           <p class="ag-servicos">${esc(r.servicos)}</p>
           ${r.complementos ? `<p class="ag-complementos">${icone('brilho')}${esc(r.complementos)}</p>` : ''}
-          <p class="ag-meta">${valorTexto(r)} · ${duracaoTexto(r.duracao)} · ${r.origem === 'studio' ? 'pelo studio' : 'pelo app'}</p>
+          <p class="ag-meta">${valorTexto(r)} · ${duracaoTexto(r.duracao)} · ${r.origem === 'studio' ? 'pelo studio' : r.origem === 'parceria' ? 'agendado pela parceira' : 'pelo app'}</p>
           ${niver ? `<p class="ag-niver">${icone('bolo')}${esc(niver)}</p>` : ''}
           ${r.indicadaPor ? `<p class="ag-niver">${icone('compartilhar')}Indicada por ${esc(r.indicadaPor)}</p>` : ''}
           ${r.desconto ? `<p class="ag-niver">${icone('joia')}Tem ${r.desconto.qtd > 1 ? r.desconto.qtd + ' descontos' : 'desconto'} de ${esc(P.base.studio.descontoIndicacao || 15)}% por indicação</p>` : ''}
@@ -736,7 +815,129 @@
   }
 
   // ---------- serviços ----------
+  // ---------- feed de trabalhos ----------
+  // A foto é reduzida no próprio celular (até 1400 px, JPG) antes de subir: envio rápido e feed leve.
+  function comprimirImagem(arquivo, max = 1400, qualidade = 0.82) {
+    return new Promise((ok, falhou) => {
+      const url = URL.createObjectURL(arquivo), img = new Image();
+      img.onload = () => {
+        const escala = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * escala); c.height = Math.round(img.naturalHeight * escala);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        ok(c.toDataURL('image/jpeg', qualidade));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); falhou(new Error('Não deu para abrir essa foto. Tente outra.')); };
+      img.src = url;
+    });
+  }
+
+  const htmlBlocoFeed = () => `
+    <section class="painel-bloco" id="bloco-feed">
+      <div class="bloco-topo"><h2>Feed de trabalhos</h2>
+        <label class="btn btn-ouro btn-pequeno">${icone('imagem')}Adicionar foto<input type="file" accept="image/*" id="foto-arquivo" class="sr"></label></div>
+      <p class="dica">As fotos aparecem na página inicial do app, com o procedimento e o que foi feito em cada atendimento.</p>
+      <div class="feed-admin" id="feed-admin">${esqueleto(1, 90)}</div>
+    </section>`;
+
+  async function carregarFeed(forcar) {
+    try {
+      if (!P.fotos || forcar) P.fotos = await api('fotos');
+      pintarFeed();
+    } catch (e) { const el = $('#feed-admin'); if (el) el.innerHTML = `<p class="dica">${esc(e.message)}</p>`; }
+  }
+
+  function pintarFeed() {
+    const el = $('#feed-admin');
+    if (!el) return;
+    el.innerHTML = P.fotos.length ? P.fotos.map((f) => `
+      <button class="feed-admin-item${f.ativo ? '' : ' oculta'}" data-acao="editar-foto" data-id="${esc(f.id)}" aria-label="${esc(f.procedimento)}">
+        <img src="${esc(f.url)}" alt="" loading="lazy" data-arquivo="${esc(f.arquivo || '')}">
+        <span>${esc(f.procedimento)}</span>
+      </button>`).join('') : '<p class="dica">Nenhuma foto ainda. Toque em Adicionar foto.</p>';
+  }
+
+  const campoProcedimento = (valor) => `
+    <label class="campo"><span>Procedimento</span><input class="entrada" name="procedimento" list="lista-procedimentos" maxlength="80" value="${esc(valor || '')}" placeholder="Ex.: Alongamento em Molde F1"></label>
+    <datalist id="lista-procedimentos">${P.base.servicos.map((s) => `<option value="${esc(s.nome)}">`).join('')}</datalist>`;
+  const campoDetalhes = (lista) => `
+    <label class="campo"><span>O que foi feito <small>um por linha</small></span><textarea class="entrada" name="detalhes" rows="4" placeholder="Encapsulada&#10;Pedrarias&#10;Formato amendoado">${esc((lista || []).join('\n'))}</textarea></label>`;
+  const lerDetalhes = (f) => f.detalhes.value.split('\n').map((x) => x.trim()).filter(Boolean);
+
+  async function novaFoto(arquivo) {
+    let imagem;
+    try { imagem = await comprimirImagem(arquivo); } catch (e) { toast(e.message, 'erro'); return; }
+    const folha = abrirFolha({
+      titulo: 'Nova foto', subtitulo: 'Feed de trabalhos',
+      corpo: `<form class="form-folha" novalidate>
+        <img class="foto-previa" src="${imagem}" alt="">
+        ${campoProcedimento('')}
+        ${campoDetalhes([])}
+        <button class="btn btn-ouro btn-bloco" type="submit">${icone('enviar')}Publicar no feed</button>
+      </form>`
+    });
+    const f = $('form', folha.el);
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!f.procedimento.value.trim()) { toast('Informe o procedimento.', 'erro'); return; }
+      comCarga($('button[type=submit]', f), async () => {
+        try {
+          const foto = await api('fotoEnviar', { imagem, procedimento: f.procedimento.value.trim(), detalhes: lerDetalhes(f) });
+          P.fotos = [foto].concat(P.fotos || []);
+          folha.fechar();
+          toast('Foto publicada no feed.', 'ok');
+          pintarFeed();
+        } catch (err) { toast(err.message, 'erro'); }
+      });
+    });
+  }
+
+  function editarFoto(id) {
+    const foto = (P.fotos || []).find((x) => x.id === id);
+    if (!foto) return;
+    const folha = abrirFolha({
+      titulo: 'Editar foto', subtitulo: 'Feed de trabalhos',
+      corpo: `<form class="form-folha" novalidate>
+        <img class="foto-previa" src="${esc(foto.url)}" alt="" data-arquivo="${esc(foto.arquivo || '')}">
+        ${campoProcedimento(foto.procedimento)}
+        ${campoDetalhes(foto.detalhes)}
+        <label class="linha-interruptor"><span><b>Visível no app</b><small>Desligada, a foto some do feed sem ser apagada</small></span><span class="interruptor"><input type="checkbox" name="ativo" ${foto.ativo ? 'checked' : ''}><i></i></span></label>
+        <button class="btn btn-ouro btn-bloco" type="submit">Salvar</button>
+        <button class="btn btn-texto texto-perigo" type="button" data-excluir-foto>Excluir foto</button>
+      </form>`
+    });
+    const f = $('form', folha.el);
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      comCarga($('button[type=submit]', f), async () => {
+        try {
+          P.fotos = await api('fotoAtualizar', { id, procedimento: f.procedimento.value.trim(), detalhes: lerDetalhes(f), ativo: f.ativo.checked });
+          folha.fechar();
+          toast('Foto atualizada.', 'ok');
+          pintarFeed();
+        } catch (err) { toast(err.message, 'erro'); }
+      });
+    });
+    $('[data-excluir-foto]', f).addEventListener('click', async () => {
+      folha.fechar();
+      if (!await confirmar({ titulo: 'Excluir esta foto?', texto: 'Ela sai do feed e vai para a lixeira do Drive.', ok: 'Excluir', perigo: true })) return;
+      try { P.fotos = await api('fotoExcluir', { id }); toast('Foto excluída.', 'ok'); pintarFeed(); } catch (err) { toast(err.message, 'erro'); }
+    });
+  }
+
   function abaServicos() {
+    abaServicosLista();
+    $('#conteudo').insertAdjacentHTML('afterbegin', htmlBlocoFeed());
+    $('#foto-arquivo').addEventListener('change', (e) => {
+      const arquivo = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (arquivo) novaFoto(arquivo);
+    });
+    carregarFeed();
+  }
+
+  function abaServicosLista() {
     const lista = P.base.servicos;
     const grupos = [];
     lista.forEach((s, i) => {
@@ -857,6 +1058,7 @@
     pintar(`
       <form id="form-ajustes" class="ajustes" novalidate>
         <section class="painel-bloco">
+          ${botaoInstalar(`${st().nome} · Painel`, 'Instalar o painel no celular', 'btn btn-fantasma btn-bloco')}
           <h2>Link do app das clientes</h2>
           <p class="dica">Coloque na bio do Instagram e mande para as clientes.</p>
           <div class="link-app"><code>${esc(linkAppBase())}</code></div>
@@ -964,6 +1166,18 @@
         </section>
 
         <section class="painel-bloco">
+          <h2>Agenda das parcerias</h2>
+          <p class="dica">Horário em que as influenciadoras podem agendar pela área de parceiras, sem custo. Folgas e feriados valem para todas.</p>
+          <div class="grade-3">
+            ${campo('parceriaInicio', 'Começa', 'type="time" step="1800"')}
+            ${campo('parceriaFim', 'Termina', 'type="time" step="1800"')}
+            ${campo('parceriaAntecedenciaHoras', 'Antecedência (h)', 'type="number" min="0" max="168" inputmode="numeric"')}
+          </div>
+          <div class="dias-parceria" role="group" aria-label="Dias das parcerias">${[1, 2, 3, 4, 5, 6, 0].map((d) => `
+            <label class="chip-dia"><input type="checkbox" name="parceriaDia" value="${d}" ${String(s.parceriaDias || '').split(',').includes(String(d)) ? 'checked' : ''}><span>${SEMANA_CURTA[d]}</span></label>`).join('')}</div>
+        </section>
+
+        <section class="painel-bloco">
           <h2>Folgas e feriados</h2>
           <ul class="lista-folgas" id="lista-folgas"></ul>
           <div class="folga-nova">
@@ -982,7 +1196,7 @@
         <div class="salvar-fixo"><button class="btn btn-ouro btn-bloco" type="submit">${icone('check')}Salvar ajustes</button></div>
       </form>
 
-      <section class="painel-bloco">
+      ${CONEXAO.motor ? blocoContaMotor() : `      <section class="painel-bloco">
         <h2>Senha do painel</h2>
         <form id="form-senha" class="form-folha" novalidate>
           <div class="grade-2">
@@ -992,15 +1206,15 @@
           <button class="btn btn-fantasma" type="submit">${icone('cadeado')}Trocar senha</button>
         </form>
         <p class="dica">Esqueceu a senha? Abra a sua planilha e use o menu Agenda do Studio &gt; Redefinir senha do painel.</p>
-      </section>
+      </section>`}
 
-      <section class="painel-bloco">
+      ${CONEXAO.motor ? '' : `<section class="painel-bloco">
         <h2>Conexão</h2>
         ${API.demo ? `<p class="dica">Este painel está em modo demonstração: nada é salvo na sua planilha.</p>
           <button class="btn btn-ouro" type="button" data-acao="ligar">${icone('link')}Ligar o sistema na minha planilha</button>`
         : `<p class="dica">Ligado à sua planilha. ${CONEXAO.fixo ? 'O endereço do servidor está no arquivo js/config.js.' : 'O endereço do servidor vai junto nos links do app.'} Versão ${esc(P.base.versao || '')}.</p>
           ${CONEXAO.fixo ? '' : `<button class="btn btn-sutil" type="button" data-acao="desligar">${icone('sair')}Desligar este aparelho</button>`}`}
-      </section>
+      </section>`}
       ${API.demo ? `<section class="painel-bloco"><h2>Demonstração</h2><p class="dica">Volta aos dados de exemplo. Escolha o tipo de studio para ver como fica.</p>
         <div class="paletas">${Object.entries(tipos).map(([k, t]) => `<button type="button" class="paleta" data-acao="reiniciar-demo" data-tipo="${k}" style="--p1:${t.cores.fundo};--p2:${t.cores.destaque};--p3:${t.cores.apoio}"><i></i><i></i><i></i><span>${esc(t.nome)}</span></button>`).join('')}</div></section>` : ''}`);
 
@@ -1032,7 +1246,9 @@
       const studio = {};
       ['nome', 'slogan', 'manchete', 'tipo', 'corFundo', 'corDestaque', 'corApoio', 'estiloLetra', 'whatsapp', 'instagram', 'endereco', 'mapa',
         'pixChave', 'pixTipo', 'pixNome', 'pixCidade', 'sinalPct', 'prazoSinalHoras', 'intervalo', 'antecedenciaHoras', 'diasAgenda',
-        'inicioAtendimento', 'maxPorDia', 'descontoIndicacao', 'fuso', 'boasVindas', 'politica'].forEach((k) => { studio[k] = f[k].value.trim(); });
+        'inicioAtendimento', 'maxPorDia', 'descontoIndicacao', 'fuso', 'boasVindas', 'politica',
+        'parceriaInicio', 'parceriaFim', 'parceriaAntecedenciaHoras'].forEach((k) => { studio[k] = f[k].value.trim(); });
+      studio.parceriaDias = $$('input[name=parceriaDia]:checked', f).map((x) => x.value).join(',');
       studio.modoPagamento = (f.querySelector('input[name=modoPagamento]:checked') || {}).value || 'sinal';
       studio.confirmarAuto = f.confirmarAuto.checked;
       studio.brilhos = f.brilhos.checked;
@@ -1055,8 +1271,22 @@
       });
     });
 
+    const fend = $('#form-endereco');
+    if (fend) fend.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const novo = limparEndereco(fend.endereco.value);
+      if (novo === M.studio.endereco) { toast('Esse já é o endereço da sua agenda.'); return; }
+      comCarga($('button', fend), async () => {
+        try {
+          const r = await api('trocarEndereco', { endereco: novo });
+          M.studio = Object.assign({}, M.studio, r);
+          fend.endereco.value = r.endereco;
+          toast(`Endereço trocado. Link novo: ${r.link}`, 'ok');
+        } catch (err) { toast(err.message, 'erro'); }
+      });
+    });
     const fs = $('#form-senha');
-    fs.addEventListener('submit', (e) => {
+    if (fs) fs.addEventListener('submit', (e) => {
       e.preventDefault();
       if (fs.nova.value.length < 6) { toast('A nova senha precisa de pelo menos 6 caracteres.', 'erro'); return; }
       comCarga($('button', fs), async () => {
@@ -1215,8 +1445,9 @@
     const modelo = (window.AGENDA_CONFIG && window.AGENDA_CONFIG.PLANILHA_MODELO) || '';
     const ajuda = (window.AGENDA_CONFIG && window.AGENDA_CONFIG.AJUDA_INSTALACAO) || '';
     const btnAjuda = ajuda ? `<a class="btn btn-sutil btn-bloco" href="${esc(ajuda)}" target="_blank" rel="noopener">${icone('usuarios')}Prefere que a gente instale para você?</a>` : '';
-    const passos = ['Planilha', 'Endereço', 'Senha', 'Studio', 'Pronto'];
-    const topo = `<ol class="ligar-passos">${passos.map((n, i) => `<li class="${i + 1 < passo ? 'feito' : i + 1 === passo ? 'atual' : ''}"><span>${i + 1}</span>${n}</li>`).join('')}</ol>`;
+    const passos = CONEXAO.motor ? ['Conta Brasa', 'Studio', 'Pronto'] : ['Planilha', 'Endereço', 'Senha', 'Studio', 'Pronto'];
+    const atual = CONEXAO.motor ? passo - 2 : passo; // no motor só existem os passos 4 e 5
+    const topo = `<ol class="ligar-passos">${passos.map((n, i) => `<li class="${i + 1 < atual ? 'feito' : i + 1 === atual ? 'atual' : ''}"><span>${i + 1}</span>${n}</li>`).join('')}</ol>`;
     let corpo = '';
     if (passo === 1) {
       corpo = `
@@ -1266,6 +1497,7 @@
         <p class="lead">Com isso a agenda já sai pronta. Dá para mudar tudo depois em Ajustes.</p>
         <form id="form-studio" class="form-dados" novalidate>
           <label class="campo"><span>Nome do studio</span><input class="entrada" name="nome" maxlength="60" value="${esc(s.nome && s.nome !== 'Seu Studio' ? s.nome : '')}" placeholder="Como as clientes conhecem você"></label>
+          ${CONEXAO.motor ? `<label class="campo"><span>Endereço da sua agenda</span><div class="campo-endereco"><small>studio.obrasa.com.br/a/</small><input class="entrada" name="endereco" maxlength="40" autocomplete="off" spellcheck="false" value="${esc((M.studio && M.studio.endereco) || '')}"></div><small class="dica">É o link que você manda para as clientes. Letras, números e hífen.</small></label>` : ''}
           <fieldset class="campo"><span>Tipo de studio</span>
             <div class="paletas escolha-tipo">${Object.entries(tipos).map(([k, t]) => `<label class="paleta"><input type="radio" name="tipo" value="${k}" ${(s.tipo || 'unhas') === k ? 'checked' : ''}><span style="--p1:${t.cores.fundo};--p2:${t.cores.destaque};--p3:${t.cores.apoio}"><i></i><i></i><i></i></span><b>${esc(t.nome)}</b></label>`).join('')}</div>
             <small class="dica">Traz uma lista de serviços com valores sugeridos, cores e textos. Você ajusta depois.</small>
@@ -1350,6 +1582,11 @@
     const fe = $('#form-studio');
     if (fe) {
       fe.whatsapp.addEventListener('input', () => { fe.whatsapp.value = mascaraFone(fe.whatsapp.value); });
+      if (fe.endereco) {
+        let mexeu = false;
+        fe.endereco.addEventListener('input', () => { mexeu = true; });
+        fe.nome.addEventListener('input', () => { if (!mexeu) fe.endereco.value = limparEndereco(fe.nome.value); });
+      }
       fe.addEventListener('change', (e) => {
         if (e.target.name === 'modoPagamento') $$('[data-so-modo]', fe).forEach((el) => { el.hidden = el.dataset.soModo !== e.target.value; });
       });
@@ -1361,12 +1598,14 @@
           modoPagamento: modo, sinalPct: Number(fe.sinalPct.value || 20), pixTipo: fe.pixTipo.value, pixChave: fe.pixChave.value.trim(),
           pixNome: fe.pixNome.value.trim(), pixCidade: fe.pixCidade.value.trim()
         };
+        if (fe.endereco) dados.endereco = limparEndereco(fe.endereco.value);
         if (dados.nome.length < 2) { toast('Informe o nome do studio.', 'erro'); fe.nome.focus(); return; }
         if (!foneValido(dados.whatsapp)) { toast('Informe o WhatsApp do studio com DDD.', 'erro'); fe.whatsapp.focus(); return; }
         if (modo === 'sinal' && !dados.pixChave) { toast('Informe a chave Pix para receber o sinal.', 'erro'); fe.pixChave.focus(); return; }
         comCarga($('button[type=submit]', fe), async () => {
           try {
             P.base = await api('instalar', dados);
+            if (CONEXAO.motor) { const m = await api('meuStudio'); M.studio = m.studio; }
             aplicarModoPainel();
             gravarLocal(CONEXAO.chave('marca'), { nome: st().nome, logo: st().logo });
             telaLigar(5);
@@ -1391,6 +1630,8 @@
     aba: (b) => irAba(b.dataset.aba),
     sair,
     reiniciar: iniciar,
+    'reiniciar-motor': iniciarMotor,
+    'sair-conta': sair,
     recarregar: recarregarAba,
     'nova-reserva': () => folhaNovaReserva(),
     semana: (b) => { P.dia = somarDias(P.dia, Number(b.dataset.passo)); abaAgenda(); },
@@ -1422,9 +1663,10 @@
       toast('Folga adicionada. Toque em Salvar ajustes para valer.');
     },
     'rem-folga': (b) => { P.folgas = P.folgas.filter((x) => x.data !== b.dataset.data); pintarFolgas(); },
+    'editar-foto': (b) => editarFoto(b.dataset.id),
     'filtro-div': (b) => {
       P.filtroDiv = b.dataset.valor;
-      $('[data-acao="filtro-div"]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+      $$('[data-acao="filtro-div"]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
       if (P.divulgacao) pintarDivulgacao();
     },
     'usar-desconto': (b) => usarDesconto(b.dataset.id, b.dataset.nome),
@@ -1470,6 +1712,7 @@
     'chave-gerar': async () => {
       if (P.integ.chaveApi && !await confirmar({ titulo: 'Trocar a chave de API?', texto: 'Os sistemas que usam a chave atual param de funcionar até receberem a nova.', ok: 'Trocar chave', perigo: true })) return;
       try { P.integ = await api('gerarChaveApi'); toast('Chave criada. Copie e guarde num lugar seguro.', 'ok'); pintarIntegracoes(); } catch (e) { toast(e.message, 'erro'); }
+  registrarServiceWorker();
     },
     'chave-apagar': async () => {
       if (!await confirmar({ titulo: 'Desligar a chave de API?', texto: 'Nenhum sistema de fora vai conseguir acessar a agenda até você gerar outra.', ok: 'Desligar', perigo: true })) return;
@@ -1509,7 +1752,8 @@
   });
 
   avisoDemo('painel');
-  if (location.hash === '#ligar') telaLigar(1);
+  if (CONEXAO.motor) iniciarMotor();
+  else if (location.hash === '#ligar') telaLigar(1);
   else if (P.token) iniciar(); else telaLogin();
-  addEventListener('hashchange', () => { if (location.hash === '#ligar') telaLigar(1); });
+  addEventListener('hashchange', () => { if (location.hash === '#ligar' && !CONEXAO.motor) telaLigar(1); });
 })();
