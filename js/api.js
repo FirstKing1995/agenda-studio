@@ -28,7 +28,7 @@ const CONEXAO = (() => {
   const doCaminho = /\/a\/([a-z0-9-]{3,40})\/?(?:index\.html|painel\.html|parceiras\.html)?$/.exec(location.pathname);
   const RX_END = /^[a-z0-9-]{3,40}$/;
   const studio = motorUrl && !pedidoDemo && !fixo ? (RX_END.test(params.get('e') || '') ? params.get('e') : doCaminho ? doCaminho[1] : '') : '';
-  const ehPainel = /painel\.html$/.test(location.pathname);
+  const ehPainel = /\/painel(\.html)?$/.test(location.pathname);
   let id = '';
   let motor = false;
   if (fixo) id = fixo;
