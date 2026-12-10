@@ -1,0 +1,5 @@
+# Cloudflare Pages: o navegador confere se há versão nova a cada abertura (responde 304 se nada mudou).
+/*
+  Cache-Control: no-cache
+/assets/*
+  Cache-Control: public, max-age=86400
