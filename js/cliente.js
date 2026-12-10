@@ -1117,6 +1117,12 @@
   avisoDemo('cliente');
   navegar();
   garantirVitrine().then(atualizarInicio).catch((e) => {
+    if (e.codigo === 'nao-encontrado') {
+      try { localStorage.removeItem(CH.vitrine); } catch (x) { /* sem armazenamento */ }
+      app.innerHTML = `<div class="secao"><div class="vazio">${icone('alerta')}<h3>Agenda não encontrada</h3>
+        <p>Este endereço não leva a nenhum studio. Confira o link com quem enviou para você.</p></div></div>`;
+      return;
+    }
     if (!S.vitrine && $('#menu')) $('#menu').innerHTML = erroBloco(e.message, 'recarregar');
   });
 
