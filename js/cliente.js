@@ -210,6 +210,7 @@
         <p data-campo="nome">${esc(st.nome)}</p>
         <a href="${esc(CONEXAO.link('parceiras.html'))}">Área de parceiras</a>
         <a href="${esc(CONEXAO.link('painel.html'))}">Área do studio</a>
+        ${CONEXAO.motor ? '<a href="https://obrasa.com.br/privacidade.html" target="_blank" rel="noopener">Privacidade</a>' : ''}
       </footer>
     </div>
     <div class="cta-flutuante" id="cta-flutuante" aria-hidden="true">

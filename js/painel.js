@@ -152,7 +152,7 @@
           <a class="btn btn-fantasma" href="https://apps.obrasa.com.br/#/assinatura/agenda-studio" target="_blank" rel="noopener">${icone('ajustes')}Gerenciar assinatura</a>
           <button class="btn btn-sutil" type="button" data-acao="sair-conta">${icone('sair')}Sair desta conta</button>
         </div>
-        <p class="dica">Os seus dados ficam numa planilha Google guardada pelo Brasa. Se a assinatura parar, nada é apagado.</p>
+        <p class="dica">Os seus dados ficam numa planilha Google guardada pelo Brasa. Se a assinatura parar, nada é apagado. <a href="https://obrasa.com.br/termos.html" target="_blank" rel="noopener">Termos de uso</a> · <a href="https://obrasa.com.br/privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>
       </section>
       <section class="painel-bloco">
         <h2>Endereço da agenda</h2>
