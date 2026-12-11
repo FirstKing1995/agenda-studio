@@ -135,12 +135,12 @@
       .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
   }
 
-  const ROTULO_ASSINATURA = { trial: 'Teste grátis', active: 'Assinatura ativa', past_due: 'Pagamento em atraso', suspended: 'Assinatura pausada', canceled: 'Cancelada, ativa até o fim do período', trial_over: 'Teste encerrado', ended: 'Encerrada' };
+  const ROTULO_ASSINATURA = { courtesy: 'Cortesia do Brasa, sem cobrança', trial: 'Teste grátis', active: 'Assinatura ativa', past_due: 'Pagamento em atraso', suspended: 'Assinatura pausada', canceled: 'Cancelada, ativa até o fim do período', trial_over: 'Teste encerrado', ended: 'Encerrada' };
   function textoAssinatura(a) {
     if (!a) return '';
     const ate = a.status === 'trial' ? a.trial_ends : a.until || a.period_end;
     const quando = ate ? ` até ${new Date(ate).toLocaleDateString('pt-BR')}` : '';
-    return `${ROTULO_ASSINATURA[a.status] || a.status}${a.plan_name ? ` · plano ${a.plan_name}` : ''}${quando}.`;
+    return `${ROTULO_ASSINATURA[a.status] || a.status}${a.plan_name && a.status !== 'courtesy' ? ` · plano ${a.plan_name}` : ''}${quando}.`;
   }
 
   function blocoContaMotor() {
@@ -149,7 +149,7 @@
         <h2>Conta e assinatura</h2>
         <p class="dica">Você entra com a conta do Brasa (${esc(c.email || '')}). ${esc(textoAssinatura(M.assinatura))}</p>
         <div class="grade-2">
-          <a class="btn btn-fantasma" href="https://apps.obrasa.com.br/#/assinatura/agenda-studio" target="_blank" rel="noopener">${icone('ajustes')}Gerenciar assinatura</a>
+          ${M.assinatura && M.assinatura.status === 'courtesy' ? '' : `<a class="btn btn-fantasma" href="https://apps.obrasa.com.br/#/assinatura/agenda-studio" target="_blank" rel="noopener">${icone('ajustes')}Gerenciar assinatura</a>`}
           <button class="btn btn-sutil" type="button" data-acao="sair-conta">${icone('sair')}Sair desta conta</button>
         </div>
         <p class="dica">Os seus dados ficam numa planilha Google guardada pelo Brasa. Se a assinatura parar, nada é apagado. <a href="https://obrasa.com.br/termos.html" target="_blank" rel="noopener">Termos de uso</a> · <a href="https://obrasa.com.br/privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>
